@@ -191,7 +191,9 @@ if [[ -n "$uboot_copy_cmd" ]]; then
 
   pause "about to update the inactive copy of U-Boot"
 
-  $uboot_copy_cmd || error "could not update the inactive copy of U-Boot\n""contact support forum with this log"
+  if ! $uboot_copy_cmd || { command -v sync >/dev/null && ! sync; }; then
+    error "could not update the inactive copy of U-Boot\n""contact support forum with this log"
+  fi
   echo
 
   echo "success"
