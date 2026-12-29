@@ -57,8 +57,8 @@ hash_gpt() {
     dd bs=1 count=$(( 0x400 - 0x25c )) 2> /dev/null
 
     # entries in partition array at 0x400
-    n=$(( (0x4400 - 0x400) / 0x80 ))
-    while [ $n != 0 ]; do
+    local n=$(( (0x4400 - 0x400) / 0x80 ))
+    while [[ $n != 0 ]]; do
       dd bs=1 count=$(( 0x10 )) 2> /dev/null
       dd bs=1 skip=16 count=0 2> /dev/null  # skip GUID at 0x10
       dd bs=1 count=$(( 0x60 )) 2> /dev/null
@@ -88,12 +88,8 @@ local gpt_hash="$( dd if=/dev/mmcblk0 bs=512 count=34 2> /dev/null | hash_gpt )"
 echo "generalized GPT hash: $gpt_hash"
 
 case "$gpt_hash" in
-  c91c4fcf647afb683cceab7ac5c54e96)
-    break
-    ;;
-  *)
-    error "unknown generalized GPT hash\n""dump GPT (first 17408 bytes of /dev/mmcblk0) and contact support forum"
-    ;;
+  c91c4fcf647afb683cceab7ac5c54e96) ;;
+  *) error "unknown generalized GPT hash\n""dump GPT (first 17408 bytes of /dev/mmcblk0) and contact support forum" ;;
 esac
 echo "found known GPT"
 echo
@@ -126,7 +122,8 @@ if [[ "$uboot0_hash" != "$uboot1_hash" ]]; then
     *) error "U-Boot slots differ and the active slot could not be determined\n""contact support forum with this log" ;;
   esac
   uboot_part="/dev/mmcblk0p$(( 15 + uboot_slot ))"
-  uboot_copy_cmd="dd if=/dev/mmcblk0p$(( 15 + uboot_slot )) of=/dev/mmcblk0p$(( 15 + (1 - uboot_slot) ))"
+  local uboot_part_inactive="/dev/mmcblk0p$(( 15 + (1 - uboot_slot) ))"
+  uboot_copy_cmd="dd if=$uboot_part of=$uboot_part_inactive"
 else
   echo "contents of U-Boot slots 0 and 1 match"
   uboot_hash="$uboot0_hash"
@@ -140,46 +137,39 @@ echo
 
 local uboot_label
 local uboot_hack
-local uboot_net_init
+local uboot_net_init=""
 case "$uboot_hash" in
   f3066582267c857e24097b4aecd3e9a1)
     uboot_label="1.3.3 [spf11.1_csu2] Dec 09 2020 (variant f306)"
     uboot_hack="mw 4a910cd0 0a000007 1; mw 4a91dc6c 0a000006 1"
     uboot_net_init="go 4a96433c"
-    break
     ;;
   ab709449c98f89cfa57e119b0f37b388)
     uboot_label="1.3.3 [spf11.1_csu2] Jan 27 2021 (variant ab70)"
     uboot_hack="mw 4a911044 0a000007 1; mw 4a91dfdc 0a000006 1"
     uboot_net_init="go 4a9647cc"
-    break
     ;;
   d75be109e242ee8923cb45f1cb082f83)
     uboot_label="1.3.3 [spf11.1_csu2] Apr 22 2021 (variant d75b, untested)"
     uboot_hack="mw 4a910f88 0a000007 1; mw 4a91df24 0a000006 1"
     uboot_net_init="go 4a964714"
-    break
     ;;
   7bc2f7766b270ea120495334cd1e5c56)
     uboot_label="1.5.0 [spf11.4_csu1] Feb 24 2022 (untested)"
     uboot_hack="mw 4a9115a8 0a000007 1; mw 4a91e514 0a000006 1"
     uboot_net_init="go 4a966ba4"
-    break
     ;;
   85ae38d2a62b124f431ba5baba6b42ad)
     uboot_label="1.5.1 [spf11.4_csu2] Jun 15 2022"
     uboot_hack="mw 4a9115c8 0a000007 1; mw 4a91e534 0a000006 1"
     uboot_net_init="go 4a966bc4"
-    break
     ;;
   baf03dfc53dde25c54a351091ae48b84)
     uboot_label="1.5.9 [spf11.5_cs] Aug 19 2024 (untested)"
     uboot_hack="mw 4a912258 0a000007 1; mw 4a91f1c8 0a000006 1"
     # Apparently this U-Boot version eagerly initializes the network, obviating the need for an explicit call.
     #uboot_net_init="go 4a9679f0"
-    uboot_net_init=""
     error "unsupported U-Boot version\n""contact support forum with this log"
-    break
     ;;
   *)
     error "unknown U-Boot hash\n""dump U-Boot ($uboot_part) and contact support forum"
@@ -192,7 +182,7 @@ echo
 
 # Update inactive U-Boot slot
 
-if [[ "$uboot_copy_cmd" != "" ]]; then
+if [[ -n "$uboot_copy_cmd" ]]; then
 
   echo "the inactive copy of U-Boot in slot $(( 1 - uboot_slot )) must be updated"
   echo "to match the active one with the following command:"
@@ -297,7 +287,7 @@ fw_setenv boot_dual_slot_support '2'
 
 fw_setenv boot_hack "$uboot_hack"
 
-if [[ "$uboot_net_init" != "" ]]; then
+if [[ -n "$uboot_net_init" ]]; then
   fw_setenv boot_net_init 'if test "$NET_INIT" != "1"; then '"$uboot_net_init"'; NET_INIT=1; echo; echo "## Info: waiting for network..."; sleep 5 || exit; fi'
 else
   fw_setenv boot_net_init '#nop'
