@@ -172,6 +172,10 @@ case "$uboot_hash" in
     ##uboot_net_init="go 4a9679f0"
     uboot_downgradable="yes"
     ;;
+  39ad9e5d59f35e5060cb715e6bd7c693)
+    uboot_label="1.5.12 [spf11.5_cs] Jan 29 2026 (downgradable)"
+    uboot_downgradable="yes"
+    ;;
   *)
     error "unknown U-Boot hash\n""dump U-Boot ($uboot_part) and contact support forum"
     ;;
