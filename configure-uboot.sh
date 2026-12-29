@@ -136,8 +136,9 @@ echo "active U-Boot hash: $uboot_hash"
 echo
 
 local uboot_label
-local uboot_hack
+local uboot_hack=""
 local uboot_net_init=""
+local uboot_downgradable=""
 case "$uboot_hash" in
   f3066582267c857e24097b4aecd3e9a1)
     uboot_label="1.3.3 [spf11.1_csu2] Dec 09 2020 (variant f306)"
@@ -165,11 +166,11 @@ case "$uboot_hash" in
     uboot_net_init="go 4a966bc4"
     ;;
   baf03dfc53dde25c54a351091ae48b84)
-    uboot_label="1.5.9 [spf11.5_cs] Aug 19 2024 (untested)"
-    uboot_hack="mw 4a912258 0a000007 1; mw 4a91f1c8 0a000006 1"
-    # Apparently this U-Boot version eagerly initializes the network, obviating the need for an explicit call.
-    #uboot_net_init="go 4a9679f0"
-    error "unsupported U-Boot version\n""contact support forum with this log"
+    uboot_label="1.5.9 [spf11.5_cs] Aug 19 2024 (downgradable)"
+    #uboot_hack="mw 4a912258 0a000007 1; mw 4a91f1c8 0a000006 1"
+    ## This U-Boot version eagerly initializes the network; no explicit initialization is needed.
+    ##uboot_net_init="go 4a9679f0"
+    uboot_downgradable="yes"
     ;;
   *)
     error "unknown U-Boot hash\n""dump U-Boot ($uboot_part) and contact support forum"
@@ -177,6 +178,15 @@ case "$uboot_hash" in
 esac
 echo "found known U-Boot"
 echo "U-Boot label: $uboot_label"
+if [[ -z "$uboot_hack" ]]; then
+  if [[ "$uboot_downgradable" == "yes" ]]; then
+    error "this U-Boot version is unsupported but can be downgraded to a supported version"
+  elif [[ "$uboot_downgradable" == "no" ]]; then
+    error "this U-Boot version is unsupported and cannot be downgraded due to ARB protection"
+  else
+    error "unsupported U-Boot version\n""contact support forum with this log"
+  fi
+fi
 echo
 echo
 
