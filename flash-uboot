@@ -1,0 +1,169 @@
+#!/bin/bash
+
+# U-Boot flashing script for Spectrum SAX1V1K
+
+set -eu
+set -o pipefail
+
+IMAGE_SIZE=0x200000
+
+HEADER_SIZE=0x18
+HEADER_CRC=d43bdcbe
+
+ADDRESS=0x44000000
+
+SLOT_SECTOR=(0x6222 0x7222)
+SECTOR_COUNT=0x1000
+
+error() {
+  echo
+  echo -e "ERROR:" "$@" >&2
+  echo
+  exit 1
+}
+
+pause() {
+  echo -e "WARNING:" "$@"
+  echo "enter 'yes' to continue or ctrl+c to stop..."
+  while true; do
+    if [[ "$( head -n1 )" == "yes" ]]; then break; fi
+  done
+  echo
+}
+
+usage() {
+  echo "usage: ${0##*/} [ [(-s|--slot) (0|1|b|both)] <uboot-image> ] | (-h|--help)" >&2
+  exit 1
+}
+
+main() {
+
+  local write_slot=both
+  local file
+
+  case $# in
+    0)
+      file=""
+      ;;
+    1)
+      case "$1" in
+        -h|--help) usage ;;
+      esac
+      file="$1"
+      ;;
+    3)
+      case "$1=$2" in
+        -s=0|--slot=0) write_slot=0 ;;
+        -s=1|--slot=1) write_slot=1 ;;
+        -s=b|-s=both|--slot=b|--slot=both) write_slot=both ;;
+        *) usage ;;
+      esac
+      file="$3"
+      ;;
+    *)
+      usage
+      ;;
+  esac
+
+  local cmd
+  for cmd in crc32; do
+    command -v "$cmd" >/dev/null ||
+      error "command not found: $cmd"
+  done
+  for cmd in ubint ubcmd ubread ubwrite; do
+    command -v "$cmd" >/dev/null ||
+      error "ubtools not found, install with: pipx install ubtools"
+  done
+
+  if [[ -n "$file" ]]; then
+
+    [[ -e "$file" ]] ||
+      error "not found: $file"
+    [[ -f "$file" ]] && [[ -r "$file" ]] ||
+      error "not readable: $file"
+    [[ $( wc -c < "$file" ) == $(( $IMAGE_SIZE )) ]] ||
+      error "unexpected file size"
+
+    local file_ver
+    file_ver=$( strings -n10 "$file" | grep -E 'U-Boot [0-9]+\.[0-9]+' ) ||
+      error "could not determine file U-Boot version"
+    echo "file version: $file_ver"
+
+    local file_image_crc="$( crc32 "$file" )"
+    echo "file image CRC32: $file_image_crc"
+    local file_header_crc="$( crc32 <(head -c $(( $HEADER_SIZE )) "$file") )"
+    [[ "$file_header_crc" == $HEADER_CRC ]] ||
+      error "unexpected file header CRC32: $file_header_crc"
+    echo "file header CRC32: ok"
+
+    echo
+
+  fi
+
+  local active_ver
+  active_ver=$( ubcmd version | grep -E 'U-Boot [0-9]+\.[0-9]+' ) ||
+    error "could not determine active U-Boot version"
+  echo "active version: $active_ver"
+
+  ubcmd bdinfo | grep -xF 'arch_number = 0x08750106' >/dev/null ||
+    error "unexpected U-Boot architecture"
+
+  [[ "$( ubcmd printenv fileaddr )" == "fileaddr=${ADDRESS#0x}" ]] ||
+    error "unexpected 'fileaddr' value"
+
+  local image_crc
+  local header_crc
+  local slot
+  for slot in 0 1; do
+    ubcmd mmc read $ADDRESS ${SLOT_SECTOR[$slot]} $SECTOR_COUNT >/dev/null
+    image_crc="$( ubcmd crc32 $ADDRESS $IMAGE_SIZE | grep -oE '[0-9a-f]{8}$' )"
+    echo "slot $slot image CRC32: $image_crc"
+    header_crc="$( ubcmd crc32 $ADDRESS $HEADER_SIZE | grep -oE '[0-9a-f]{8}$' )"
+    [[ "$header_crc" == $HEADER_CRC ]] ||
+      error "unexpected slot $slot header CRC32: $header_crc"
+    echo "slot $slot header CRC32: ok"
+  done
+
+  echo
+
+  if [[ -n "$file" ]]; then
+
+    echo "starting transfer of file to RAM (will ask for confirmation before flashing)"
+    echo "transfer will likely take around 15 minutes, depending on compressibility"
+    ubwrite "$file" $ADDRESS
+
+    image_crc="$( ubcmd crc32 $ADDRESS $IMAGE_SIZE | grep -oE '[0-9a-f]{8}$' )"
+    [[ "$image_crc" == "$file_image_crc" ]] ||
+      error "unexpected RAM image CRC32: $image_crc"
+    echo "RAM image CRC32: ok"
+
+    echo
+
+    pause "about to write file to slot: $write_slot\n""in case of issues, seek help and DO NOT REBOOT THE ROUTER"
+
+    for slot in 0 1; do
+      if [[ $write_slot == both || $write_slot == $slot ]]; then
+
+        echo -n "writing slot $slot..."
+        ubcmd mmc write $ADDRESS ${SLOT_SECTOR[$slot]} $SECTOR_COUNT
+        echo -n "verifying slot $slot..."
+        ubcmd mmc read $ADDRESS ${SLOT_SECTOR[$slot]} $SECTOR_COUNT
+        image_crc="$( ubcmd crc32 $ADDRESS $IMAGE_SIZE | grep -oE '[0-9a-f]{8}$' )"
+        [[ "$image_crc" == "$file_image_crc" ]] ||
+          error "unexpected slot $slot image CRC32: $image_crc"
+        echo "slot $slot image CRC32: ok"
+
+        echo
+
+      fi
+    done
+
+    echo "success"
+
+    echo
+
+  fi
+
+}
+
+main "$@"

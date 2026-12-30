@@ -1,0 +1,85 @@
+#!/bin/bash
+
+set -eu
+set -o pipefail
+
+error() {
+  echo
+  echo -e "ERROR:" "$@" >&2
+  echo
+  exit 1
+}
+
+usage() {
+  echo "usage: ${0##*/} <uboot-image> | (-h|--help)" >&2
+  exit 1
+}
+
+main() {
+
+  local file
+
+  case $# in
+    1)
+      case "$1" in
+        -h|--help) usage ;;
+      esac
+      file="$1"
+      ;;
+    *)
+      usage
+      ;;
+  esac
+
+  local cmd
+  for cmd in binwalk openssl sha256sum; do
+    command -v "$cmd" >/dev/null ||
+      error "command not found: $cmd"
+  done
+
+  local file_ver
+  file_ver=$( strings -n10 "$file" | grep -E 'U-Boot [0-9]+\.[0-9]+' ) ||
+    error "could not determine U-Boot version"
+  echo "### $file:"
+  echo "$file_ver"
+
+  local extract_dir="_${file##*/}.extracted"
+  rm -rf "$extract_dir"
+  binwalk -D "certificate:der" "$file"
+
+  cd "$extract_dir"
+
+  echo "### SHA-256 checks:"
+  if sha256sum -c <<EOF
+9b9a6429db1d3d3a3814cd9501d80325e6963ada6f79765cfe09db095adae084  11C8.der
+9bd18fbccc90574a30c7a63f7254b890285382e724641977e47872acb0a34dc2  1693.der
+038f74775d859ab520c108b0a0635153cef80db3da8acfca36f2a4a378308df9  1AA2.der
+EOF
+  then
+    echo
+    echo "hooray! this image does not appear to be protected with anti-rollback"
+  else
+    echo
+    echo "WARNING: this image could be protected with anti-rollback! DO NOT ROLL BACK!"
+  fi
+  echo
+
+  local cert
+  for cert in *.der; do
+    if openssl x509 -inform DER -text -noout -in "$cert" |
+        grep '^[[:space:]]*Subject:' |
+        grep -E 'OU=01 [0-9A-Fa-f]+ SW_ID' >/dev/null
+    then
+      echo "### $cert:"
+      openssl x509 -inform DER -text -noout -in "$cert" |
+          grep '^[[:space:]]*Subject:' |
+          grep -oE 'OU=[^,]+'
+      echo
+    fi
+  done
+
+  cd ..
+
+}
+
+main "$@"
